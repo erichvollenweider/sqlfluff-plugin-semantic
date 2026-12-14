@@ -9,16 +9,27 @@ engine; `mysql` and `postgresql` hold each engine's validator and semantic rules
 
 ```
 sqlfluff-plugin-semantic/
-├── sqlfluff_plugin_semantic/
+├── src/                             # Package code, imported as sqlfluff_plugin_semantic
 |   ├── db_validators/
 |   |   ├── __init__.py              # get_validator(): shared connection + cache per dialect
 |   |   └── base_validator.py        # Abstract contract (BaseDBValidator, StoredObject)
-|   └── __init__.py                  # SQLFluff plugin hook (get_rules)
+|   ├── __init__.py                  # SQLFluff plugin hook (get_rules)
+|   └── type_system.py               # Type families
+├── tests/
+|   └── unit/                        # Tests that need no database
+├── scripts/
+|   ├── generate_tree.py             # Renders the SQLFluff AST of test.sql with Graphviz
+|   └── test.sql
 ├── .env.example                     # Template for local credentials (copy to .env)
-├── generate_tree.py                 # Renders the SQLFluff AST of test.sql with Graphviz
+├── Makefile                         # Test runner (make help)
 ├── pyproject.toml
-└── test.sql
+└── requirements.txt
 ```
+
+The code lives directly in `src/`, but `pyproject.toml` maps it to the package name
+`sqlfluff_plugin_semantic` (`[tool.setuptools.package-dir]`), so imports use
+`sqlfluff_plugin_semantic...`. A new subpackage of `src/` must also be added to
+`[tool.setuptools] packages`.
 
 ## Setup
 
@@ -32,7 +43,8 @@ cp .env.example .env   # then fill in your local credentials
 
 ## Inspecting the AST
 
-`generate_tree.py` parses `test.sql` with the MySQL dialect and writes `ast_output.png`, to
+`scripts/generate_tree.py` parses `scripts/test.sql` with the MySQL dialect and writes
+`scripts/ast_output.png`, to
 see the real node hierarchy before writing a rule (requires `pip install graphviz` and the
 Graphviz binaries).
 
@@ -43,5 +55,5 @@ Subclass `BaseDBValidator` and implement only `connect`, `disconnect`, `is_conne
 `_fetch_views`, `_fetch_routines`, `_fetch_triggers` (each returns a list of
 `StoredObject(kind, name, definition)` with the full `CREATE ...` statement). Caching,
 `table_exists`, `get_column_type`, `get_table_columns` and `get_stored_objects` are
-inherited. Then register the factory in `db_validators/__init__.py` (`_FACTORIES`) and the
-engine's rules in `get_rules()` (`sqlfluff_plugin_semantic/__init__.py`).
+inherited. Then register the factory in `src/db_validators/__init__.py` (`_FACTORIES`) and the
+engine's rules in `get_rules()` (`src/__init__.py`).

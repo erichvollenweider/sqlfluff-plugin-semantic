@@ -20,3 +20,10 @@ dev = ["pytest>=7.0"]
 
 [project.entry-points.sqlfluff]
 sqlfluff_plugin_semantic = "sqlfluff_plugin_semantic"
+
+# The code lives directly in src/ but is imported as sqlfluff_plugin_semantic.
+[tool.setuptools]
+packages = ["sqlfluff_plugin_semantic", "sqlfluff_plugin_semantic.db_validators"]
+
+[tool.setuptools.package-dir]
+sqlfluff_plugin_semantic = "src"

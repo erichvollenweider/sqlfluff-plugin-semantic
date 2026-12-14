@@ -1,7 +1,12 @@
 """Script to generate a visual Graphviz image of the SQLFluff AST."""
 
+from pathlib import Path
+
 from sqlfluff.core import Linter, FluffConfig
 from graphviz import Digraph
+
+HERE = Path(__file__).resolve().parent
+
 
 def draw_node(dot: Digraph, segment, parent_id: str = None):
     """Recursively traverse the segment and add nodes/edges to Graphviz."""
@@ -21,7 +26,7 @@ def draw_node(dot: Digraph, segment, parent_id: str = None):
 
 def main():
     # 1. Parse the SQL file
-    with open("test.sql", "r") as f:
+    with open(HERE / "test.sql", "r") as f:
         sql_text = f.read()
         
     # 2. Use SQLFluff Core to get the actual AST objects
@@ -45,8 +50,8 @@ def main():
     draw_node(dot, root_segment)
     
     # 4. Render the image
-    dot.render('ast_output', view=False)
-    print("AST image successfully generated as ast_output.png!")
+    dot.render(HERE / 'ast_output', view=False)
+    print("AST image successfully generated as scripts/ast_output.png!")
 
 if __name__ == "__main__":
     main()
