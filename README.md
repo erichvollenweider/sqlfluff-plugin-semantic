@@ -4,8 +4,9 @@ SQLFluff plugin for the static semantic analysis of SQL embedded in triggers, st
 procedures and views. Unlike SQLFluff's syntactic rules, it connects to a live database
 and validates the code against the real metadata (tables, columns, types, routines).
 
-Branches: `main` holds the SQLFluff integration and the database contract shared by every
-engine; `mysql` and `postgresql` hold each engine's validator and semantic rules.
+Every engine (MySQL and PostgreSQL) lives in `main`. The shared modules receive the
+differences of each engine through optional parameters or engine-specific functions, and
+each engine's validator lives in `src/db_validators/`.
 
 ```
 sqlfluff-plugin-semantic/
@@ -14,7 +15,7 @@ sqlfluff-plugin-semantic/
 |   |   ├── __init__.py              # get_validator(): shared connection + cache per dialect
 |   |   └── base_validator.py        # Abstract contract (BaseDBValidator, StoredObject)
 |   ├── __init__.py                  # SQLFluff plugin hook (get_rules)
-|   └── type_system.py               # Type families
+|   └── type_system.py               # Type families and compatibility rules
 ├── tests/
 |   └── unit/                        # Tests that need no database
 ├── scripts/

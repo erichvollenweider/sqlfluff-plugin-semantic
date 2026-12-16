@@ -9,9 +9,13 @@
 #
 # Tests live in tests/unit (no database), tests/mysql and tests/postgres.
 # Rule tests are named test_<rule>_*.py, e.g. tests/mysql/test_l001_tables.py.
+#
+# After each run, every test is listed with its result, failures first
+# (make test SHOW=10 to list only the first 10, SHOW=0 to hide the list).
 
 PYTHON ?= .venv/bin/python
-PYTEST  = $(PYTHON) -m pytest
+SHOW   ?= all
+PYTEST  = $(PYTHON) -m pytest --show-results=$(SHOW)
 ARGS   ?= -q
 .PHONY: help install test unit mysql postgres rule
 help:
