@@ -56,6 +56,20 @@ NUMERIC_AGGREGATE_FUNCTIONS = frozenset({
     "VARIANCE", "VAR_POP", "VAR_SAMP",
 })
 
+# MySQL: families that can always be compared with each other. BOOLEAN is
+# just TINYINT(1), and TRUE / FALSE are the integers 1 / 0.
+_MYSQL_COMPATIBLE_FAMILIES = (frozenset({NUMERIC, BOOLEAN}),)
+
+_MYSQL_NUMBER_RE = re.compile(r"^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$")
+_MYSQL_TEMPORAL_RES = (
+    # 2024-01-31, 2024-01-31 10:20, 2024-01-31T10:20:30.123
+    re.compile(r"^\d{2,4}-\d{1,2}-\d{1,2}([ T]\d{1,2}:\d{1,2}(:\d{1,2}(\.\d+)?)?)?$"),
+    # 10:20, 10:20:30, 838:59:59 (MySQL TIME range)
+    re.compile(r"^-?\d{1,3}:\d{1,2}(:\d{1,2}(\.\d+)?)?$"),
+    # Compact forms: 20240131, 20240131102030
+    re.compile(r"^\d{8}(\d{6})?$"),
+)
+
 # Types the shared families classify after MySQL's semantics, but which have
 # their own operators in PostgreSQL: never reported, as unknown types.
 _POSTGRES_UNCLASSIFIED_TYPES = frozenset({"BIT", "INTERVAL", "MONEY"})
@@ -98,6 +112,17 @@ def type_family(sql_type: Optional[str]) -> Optional[str]:
     return None
 
 
+def mysql_is_numeric_string(value: str) -> bool:
+    """Return True if a string literal's content is a valid number ('3', '-1.5')."""
+    return bool(_MYSQL_NUMBER_RE.match(value))
+
+
+def mysql_is_temporal_string(value: str) -> bool:
+    """Return True if a string literal's content looks like a date / time."""
+    value = value.strip()
+    return any(pattern.match(value) for pattern in _MYSQL_TEMPORAL_RES)
+
+
 @dataclass(frozen=True)
 class OperandType:
     """The inferred type of one side of a comparison or assignment.
@@ -133,6 +158,62 @@ UNKNOWN = OperandType(family=None, label="unknown")
 NUMERIC_LITERAL = OperandType(family=NUMERIC, label="numeric literal")
 BOOLEAN_LITERAL = OperandType(family=BOOLEAN, label="boolean literal")
 TEMPORAL_LITERAL = OperandType(family=TEMPORAL, label="temporal literal")
+
+
+def mysql_comparison_error(left: OperandType, right: OperandType) -> Optional[str]:
+    """Explain why ``left <op> right`` is a type mismatch, or return None if valid."""
+    if left.family is None or right.family is None or left.family == right.family:
+        return None
+    if frozenset({left.family, right.family}) in _MYSQL_COMPATIBLE_FAMILIES:
+        return None
+
+    # Normalize so that a string literal (if any) is on the right.
+    if left.is_string_literal and not right.is_string_literal:
+        left, right = right, left
+
+    if right.is_string_literal and left.family in (NUMERIC, BOOLEAN, TEMPORAL):
+        return _mysql_string_literal_error(left, right)
+
+    # MySQL accepts numbers as compact dates (fecha > 20240131).
+    if frozenset({left.family, right.family}) == frozenset({NUMERIC, TEMPORAL}) and (
+        left is NUMERIC_LITERAL or right is NUMERIC_LITERAL
+    ):
+        return None
+
+    return f"{left.label} vs {right.label}"
+
+
+def mysql_assignment_error(target: OperandType, value: OperandType) -> Optional[str]:
+    """Explain why storing ``value`` into a column of type ``target`` is a mismatch.
+
+    Used for ``INSERT ... VALUES`` / ``INSERT ... SELECT`` and ``UPDATE ... SET``.
+    Unlike comparisons, storing a number or a date into a string column is
+    always valid (it is stored as its text representation).
+
+    Returns:
+        The reason of the mismatch, or None if the assignment is valid.
+    """
+    if target.family is None or value.family is None or target.family == value.family:
+        return None
+    if frozenset({target.family, value.family}) in _MYSQL_COMPATIBLE_FAMILIES:
+        return None
+    if target.family == STRING:
+        return None
+
+    if value.is_string_literal:
+        return _mysql_string_literal_error(target, value)
+
+    if target.family == TEMPORAL and (value is NUMERIC_LITERAL or value.family == STRING):
+        # Compact numeric dates (20240131) and string columns holding dates are
+        # converted by the engine; we cannot know the column contents statically.
+        return None
+
+    return f"{value.label} into {target.label}"
+
+
+def mysql_accepts_numeric_aggregate(sql_type: Optional[str]) -> bool:
+    """True if SUM, AVG, ... can receive a column of this type (unknown types can)."""
+    return type_family(sql_type) in (None, NUMERIC, BOOLEAN)
 
 
 def postgres_accepts_numeric_aggregate(sql_type: Optional[str]) -> bool:
@@ -214,3 +295,17 @@ def _postgres_string_literal_error(target: OperandType, literal: OperandType) ->
             return f"string literal '{value}' is not a valid date/time for {target.label}"
     return None
 
+
+def _mysql_string_literal_error(target: OperandType, literal: OperandType) -> Optional[str]:
+    """Check a string literal against a NUMERIC / BOOLEAN / TEMPORAL target."""
+    if target.family in (NUMERIC, BOOLEAN):
+        # '3' is implicitly converted; 'texto' is silently turned into 0.
+        if mysql_is_numeric_string(literal.literal):
+            return None
+        return f"string literal '{literal.literal}' is not a valid number for {target.label}"
+    if target.family == TEMPORAL:
+        # Date / time literals are written as strings in SQL.
+        if mysql_is_temporal_string(literal.literal):
+            return None
+        return f"string literal '{literal.literal}' is not a valid date/time for {target.label}"
+    return None
